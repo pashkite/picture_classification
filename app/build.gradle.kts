@@ -12,8 +12,8 @@ android {
         applicationId = "photosort.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.0"
         // onnxruntime ships native code; modern phones only need arm64.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -21,6 +21,18 @@ android {
     // models/assets is filled by scripts/fetch_models.sh (not committed).
     sourceSets["main"].assets.srcDir(rootProject.file("models/assets"))
     androidResources { noCompress += "onnx" }
+
+    // A fixed debug key: CI runners otherwise make a new one per build, and an APK
+    // signed with a different key cannot update the installed app (data is lost
+    // on reinstall). Debug-only, for this personal sideloaded app.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
 
     buildTypes {
         release {

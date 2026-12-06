@@ -86,8 +86,11 @@ class LabelStore(private val file: File) {
     fun all(): Map<Long, Category> = HashMap(labels)
 
     @Synchronized
-    fun set(id: Long, category: Category?) {
-        if (category == null) labels.remove(id) else labels[id] = category
+    fun set(id: Long, category: Category?) = setAll(listOf(id), category)
+
+    @Synchronized
+    fun setAll(ids: Collection<Long>, category: Category?) {
+        for (id in ids) if (category == null) labels.remove(id) else labels[id] = category
         file.writeText(labels.entries.joinToString("") { "${it.key}\t${it.value.name}\n" })
     }
 }

@@ -23,11 +23,12 @@ data class EmbeddingProgress(
     val done: Int,
     val total: Int,
     val decodeMs: Long?,
+    val prepMs: Long?,
     val modelMs: Long?,
     val backend: String?,
     val running: Boolean,
 ) {
-    val msPerImage: Long? get() = if (decodeMs != null && modelMs != null) decodeMs + modelMs else null
+    val msPerImage: Long? get() = if (decodeMs != null && prepMs != null && modelMs != null) decodeMs + prepMs + modelMs else null
 }
 
 /** Things that live as long as the process: stores, prompts and progress. */

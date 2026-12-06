@@ -48,6 +48,11 @@ object ScanReport {
             entries.groupingBy { "${it.classification.category.name} / ${if (it.info.dateTakenMs != null) "yes" else "no"}" }.eachCount(),
         )
 
+        section(
+            "category by folder",
+            entries.groupingBy { "${maskFolder(it.info.relativePath)} / ${it.classification.category.name}" }.eachCount(),
+        )
+
         duplicateSection(entries)
         modelSection(entries, evaluation)
 

@@ -115,9 +115,12 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Sets or clears the user's category for a photo; it becomes an example for the others. */
-    fun setLabel(item: GalleryItem, category: Category?) {
+    fun setLabel(item: GalleryItem, category: Category?) = setLabels(listOf(item.info.id), category)
+
+    /** Same as [setLabel] for many photos at once (multi-select). */
+    fun setLabels(ids: Collection<Long>, category: Category?) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { graph.labels.set(item.info.id, category) }
+            withContext(Dispatchers.IO) { graph.labels.setAll(ids, category) }
             reclassify()
         }
     }
@@ -156,6 +159,8 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                     val app = getApplication<Application>()
                     val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
                     val p = progress.value
+                    val speed = if (p?.running == true) "skipped (analysis running)" else
+                        runCatching { SpeedTest.run(app) }.getOrElse { "failed: ${it.message}" }
                     val text = ScanReport.build(
                         ready.items.map { ScanReport.Entry(it.info, it.classification, it.date, it.copies, it.prediction, it.label) },
                         linkedMapOf(
@@ -165,9 +170,10 @@ class GalleryViewModel(app: Application) : AndroidViewModel(app) {
                             "time zone" to ZoneId.systemDefault().id,
                             "written at" to Instant.now().toString(),
                             "embedding progress" to (p?.let { "${it.done}/${it.total}, running=${it.running}" } ?: "none this run"),
-                            "embedding speed" to (p?.let { "decode ${it.decodeMs} ms + model ${it.modelMs} ms per image, backend ${it.backend}" } ?: "none this run"),
+                            "embedding speed" to (p?.let { "decode ${it.decodeMs} ms + preprocess ${it.prepMs} ms + model ${it.modelMs} ms per image, backend ${it.backend}" } ?: "none this run"),
                             "promoted notifications allowed" to Notifications.promotedAllowed(app).toString(),
                             "model error" to (graph.modelError ?: "none"),
+                            "speed test" to "\n  " + speed.replace("\n", "\n  "),
                         ),
                         ready.evaluation,
                     )

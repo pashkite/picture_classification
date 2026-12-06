@@ -36,6 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyColumn
 import photosort.core.Basis
 import androidx.compose.material3.TextButton
@@ -145,6 +149,22 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
     val shown = if (selected == null) state.items else state.items.filter { it.classification.category == selected }
     val byMonth = shown.groupBy { it.month }
     var editing by remember { mutableStateOf<GalleryItem?>(null) }
+    // Multi-select: a long press starts it, then taps add or remove photos.
+    var selection by rememberSaveable { mutableStateOf(emptyList<Long>()) }
+    val selectedIds = remember(selection) { selection.toHashSet() }
+    var bulkEditing by remember { mutableStateOf(false) }
+    fun toggle(item: GalleryItem) {
+        val id = item.info.id
+        selection = if (id in selectedIds) selection - id else selection + id
+    }
+    BackHandler(enabled = selection.isNotEmpty()) { selection = emptyList() }
+    if (bulkEditing) {
+        BulkCategoryDialog(
+            count = selection.size,
+            onPick = { viewModel.setLabels(selection, it); bulkEditing = false; selection = emptyList() },
+            onDismiss = { bulkEditing = false },
+        )
+    }
     var confirmReanalyze by remember { mutableStateOf(false) }
     if (confirmReanalyze) {
         AlertDialog(
@@ -178,9 +198,19 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("사진 ${state.items.size}개", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { confirmReanalyze = true }) { Text("다시 분석") }
-            TextButton(onClick = { saveLog.launch("log.txt") }) { Text("log.txt 저장") }
+            if (selection.isEmpty()) {
+                Text("사진 ${state.items.size}개", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { confirmReanalyze = true }) { Text("다시 분석") }
+                TextButton(onClick = { saveLog.launch("log.txt") }) { Text("log.txt 저장") }
+            } else {
+                Text("${selection.size}장 선택", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val all = shown.map { it.info.id }
+                    selection = if (all.all { it in selectedIds }) emptyList() else (selection + all).distinct()
+                }) { Text("모두") }
+                TextButton(onClick = { bulkEditing = true }) { Text("분류 지정") }
+                TextButton(onClick = { selection = emptyList() }) { Text("취소") }
+            }
         }
         StatusLines(state, viewModel)
         LazyRow(
@@ -211,7 +241,14 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
-                items(items, key = { it.info.id }) { item -> Thumbnail(item, onClick = { editing = item }) }
+                items(items, key = { it.info.id }) { item ->
+                    Thumbnail(
+                        item,
+                        selected = item.info.id in selectedIds,
+                        onClick = { if (selection.isEmpty()) editing = item else toggle(item) },
+                        onLongClick = { toggle(item) },
+                    )
+                }
             }
         }
     }
@@ -251,7 +288,7 @@ private fun StatusLines(state: GalleryState.Ready, viewModel: GalleryViewModel) 
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {
-            Text("사진을 눌러 분류를 직접 지정하면, 그 사진이 AI의 예시가 됩니다.", style = MaterialTheme.typography.bodySmall)
+            Text("사진을 눌러 분류를 직접 지정하면 AI의 예시가 됩니다. 길게 누르면 여러 장을 고를 수 있습니다.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -285,6 +322,23 @@ private fun CategoryDialog(item: GalleryItem, onPick: (Category?) -> Unit, onDis
     )
 }
 
+@Composable
+private fun BulkCategoryDialog(count: Int, onPick: (Category?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${count}장 분류 지정") },
+        text = {
+            LazyColumn {
+                items(Category.entries.filter { it != Category.UNSORTED }) { c ->
+                    TextButton(onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth()) { Text(c.label) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("지정 해제") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
+    )
+}
+
 private fun Basis.label() = when (this) {
     Basis.METADATA -> "파일 정보"
     Basis.MODEL -> "AI"
@@ -292,8 +346,9 @@ private fun Basis.label() = when (this) {
     Basis.NONE -> "판단 못 함"
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Thumbnail(item: GalleryItem, onClick: () -> Unit) {
+private fun Thumbnail(item: GalleryItem, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, item.info.id) {
         value = withContext(Dispatchers.IO) {
@@ -302,7 +357,11 @@ private fun Thumbnail(item: GalleryItem, onClick: () -> Unit) {
             }.getOrNull()
         }
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(1.dp).background(Color.LightGray).clickable(onClick = onClick)) {
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1f).padding(1.dp).background(Color.LightGray)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(if (selected) Modifier.border(4.dp, Color(0xFF1E88E5)) else Modifier),
+    ) {
         bitmap?.let {
             Image(it.asImageBitmap(), contentDescription = item.info.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -327,6 +386,15 @@ private fun Thumbnail(item: GalleryItem, onClick: () -> Unit) {
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.TopStart).background(Color(0x99005A9C)).padding(horizontal = 3.dp),
+            )
+        }
+        if (selected) {
+            Box(Modifier.fillMaxSize().background(Color(0x551E88E5)))
+            Text(
+                text = "✔",
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.Center).background(Color(0xFF1E88E5)).padding(horizontal = 6.dp),
             )
         }
         if (!item.date.source.reliable) {

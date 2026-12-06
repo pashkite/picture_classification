@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import photosort.core.ClipEmbedder
+import photosort.core.ImagePreprocessor
 import photosort.core.MediaInfo
 
 /**
@@ -46,11 +47,12 @@ class EmbeddingWorker(context: Context, params: WorkerParameters) : CoroutineWor
             ClipEmbedder(bytes, threads = 4, xnnpack = true)
         }.getOrElse {
             graph.modelError = "모델을 불러오지 못했습니다: ${it.message}"
-            graph.progressFlow.value = EmbeddingProgress(0, todo.size, null, null, null, running = false)
+            graph.progressFlow.value = EmbeddingProgress(0, todo.size, null, null, null, null, running = false)
             return Result.failure()
         }
 
         var decodeTotal = 0L
+        var prepTotal = 0L
         var modelTotal = 0L
         var lastNotified = 0L
         var done = 0
@@ -60,19 +62,23 @@ class EmbeddingWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val t0 = SystemClock.elapsedRealtime()
                 val pixels = loadPixels(item.info)
                 val t1 = SystemClock.elapsedRealtime()
-                if (pixels != null) {
-                    val (argb, w, h) = pixels
-                    graph.embeddings.put(item.info.id, item.info.sizeBytes, item.info.dateModifiedMs, it.embed(argb, w, h))
-                }
+                val tensor = pixels?.let { (argb, w, h) -> ImagePreprocessor.toTensor(argb, w, h) }
                 val t2 = SystemClock.elapsedRealtime()
+                if (tensor != null) {
+                    graph.embeddings.put(item.info.id, item.info.sizeBytes, item.info.dateModifiedMs, it.embedTensor(tensor))
+                }
+                val t3 = SystemClock.elapsedRealtime()
                 decodeTotal += t1 - t0
-                modelTotal += t2 - t1
+                prepTotal += t2 - t1
+                modelTotal += t3 - t2
                 done++
-                graph.progressFlow.value = EmbeddingProgress(done, todo.size, decodeTotal / done, modelTotal / done, it.backend, running = true)
+                graph.progressFlow.value = EmbeddingProgress(
+                    done, todo.size, decodeTotal / done, prepTotal / done, modelTotal / done, it.backend, running = true,
+                )
                 if (done % SAVE_EVERY == 0) graph.embeddings.save()
                 // Android drops notification updates sent too often; twice a second is plenty.
-                if (t2 - lastNotified >= 500 || done == todo.size) {
-                    lastNotified = t2
+                if (t3 - lastNotified >= 500 || done == todo.size) {
+                    lastNotified = t3
                     runCatching { setForeground(foregroundInfo(done, todo.size)) }
                 }
             }
@@ -102,7 +108,7 @@ class EmbeddingWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }.getOrNull()
 
     companion object {
-        private const val MODEL_ASSET = "mobileclip_s0_vision.onnx"
+        const val MODEL_ASSET = "mobileclip_s0_vision.onnx"
         private const val SAVE_EVERY = 50
         private const val WORK_NAME = "embeddings"
 
