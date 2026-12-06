@@ -12,9 +12,15 @@ android {
         applicationId = "photosort.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
+        // onnxruntime ships native code; modern phones only need arm64.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
+
+    // models/assets is filled by scripts/fetch_models.sh (not committed).
+    sourceSets["main"].assets.srcDir(rootProject.file("models/assets"))
+    androidResources { noCompress += "onnx" }
 
     buildTypes {
         release {
@@ -30,8 +36,18 @@ android {
     buildFeatures { compose = true }
 }
 
+val checkModel by tasks.registering {
+    doLast {
+        check(rootProject.file("models/assets/mobileclip_s0_vision.onnx").isFile) {
+            "Model missing: run scripts/fetch_models.sh"
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkModel) }
+
 dependencies {
     implementation(project(":core"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)

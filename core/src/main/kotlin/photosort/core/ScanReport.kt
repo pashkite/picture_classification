@@ -8,9 +8,17 @@ package photosort.core
  */
 object ScanReport {
 
-    data class Entry(val info: MediaInfo, val classification: Classification, val date: ResolvedDate)
+    data class Entry(
+        val info: MediaInfo,
+        val classification: Classification,
+        val date: ResolvedDate,
+        /** Copies folded into this entry (1 = no duplicates). */
+        val copies: Int = 1,
+        val prediction: Prediction? = null,
+        val label: Category? = null,
+    )
 
-    fun build(entries: List<Entry>, header: Map<String, String> = emptyMap()): String = buildString {
+    fun build(entries: List<Entry>, header: Map<String, String> = emptyMap(), evaluation: Evaluation? = null): String = buildString {
         appendLine("# photosort scan log")
         header.forEach { (k, v) -> appendLine("$k: $v") }
         appendLine("total: ${entries.size}")
@@ -41,6 +49,7 @@ object ScanReport {
         )
 
         duplicateSection(entries)
+        modelSection(entries, evaluation)
 
         val unsorted = entries.filter { it.classification.category == Category.UNSORTED }
         patternSection("UNSORTED name patterns", unsorted.map { maskName(it.info.displayName) })
@@ -49,6 +58,40 @@ object ScanReport {
             unsorted.map { "${maskFolder(it.info.relativePath, depth = 2)} | ${maskName(it.info.displayName)}" },
         )
         patternSection("all name patterns", entries.map { maskName(it.info.displayName) })
+    }
+
+    private fun bucket(v: Float, step: Float = 0.1f): String {
+        val lo = (kotlin.math.floor(v / step) * step).coerceIn(0f, 1f - step)
+        return "%.2f-%.2f".format(lo, lo + step)
+    }
+
+    private fun StringBuilder.modelSection(entries: List<Entry>, evaluation: Evaluation?) {
+        appendLine("## shown items (duplicates folded)")
+        appendLine("items: ${entries.size}, folded copies: ${entries.sumOf { it.copies - 1 }}")
+        appendLine()
+        section("basis", entries.groupingBy { it.classification.basis.name }.eachCount())
+        val predicted = entries.mapNotNull { e -> e.prediction?.let { e to it } }
+        appendLine("## model")
+        appendLine("with embedding: ${predicted.size}")
+        appendLine("user labels: ${entries.count { it.label != null }}")
+        appendLine()
+        section("model result (source / category)", predicted.groupingBy { (_, p) -> "${p.source.name} / ${p.category.name}" }.eachCount())
+        section("model guess when unsorted", predicted.filter { it.second.category == Category.UNSORTED }.groupingBy { it.second.guess.name }.eachCount())
+        section("prompt confidence (guess / bucket)", predicted.filter { it.second.source == Prediction.Source.PROMPTS }
+            .groupingBy { (_, p) -> "${p.guess.name} / ${bucket(p.confidence)}" }.eachCount())
+        section("nearest example similarity", predicted.mapNotNull { it.second.nearestExample }.groupingBy { bucket(it) }.eachCount())
+        section("user label / model category", entries.filter { it.label != null && it.prediction != null }
+            .groupingBy { "${it.label!!.name} / ${it.prediction!!.category.name}" }.eachCount())
+        if (evaluation != null) {
+            appendLine("## evaluation (leave-one-out on user labels)")
+            appendLine("labeled: ${evaluation.labeled}")
+            appendLine("prompts only correct: ${evaluation.promptCorrect}")
+            appendLine("full classifier correct: ${evaluation.combinedCorrect}, unsorted: ${evaluation.combinedUnsorted}")
+            evaluation.confusion.forEach { (label, row) ->
+                appendLine("${label.name} -> " + row.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key.name} ${it.value}" })
+            }
+            appendLine()
+        }
     }
 
     /** `Screenshot_20260820_223726_NIKKE.jpg` → `Screenshot_########_######_NIKKE.jpg`. */

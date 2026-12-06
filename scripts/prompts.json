@@ -1,0 +1,56 @@
+{
+  "_comment": "Prompts per category, in English (the model was trained on English). Each category's embedding is the normalized mean of its prompts. Edit and re-run scripts/build_prompt_embeddings.py.",
+  "PEOPLE": [
+    "a photo of people",
+    "a photo of a person",
+    "a group photo of friends",
+    "a photo of a child",
+    "a selfie",
+    "people at an event"
+  ],
+  "PLACE": [
+    "a landscape photo",
+    "a photo of a city street",
+    "a photo of a building",
+    "a photo of nature and sky",
+    "a travel photo of a place",
+    "a photo of the inside of a room"
+  ],
+  "FOOD": [
+    "a photo of food",
+    "a photo of a meal on a table",
+    "a photo of a dessert",
+    "a photo of a drink",
+    "a photo of a dish at a restaurant"
+  ],
+  "DOCUMENT": [
+    "a photo of a document",
+    "a scanned paper document with text",
+    "a photo of a receipt",
+    "a photo of a printed page",
+    "a photo of a whiteboard or a poster with text"
+  ],
+  "GAME_SCREENSHOT": [
+    "a screenshot of a video game",
+    "a mobile game screen with game user interface",
+    "a gacha game result screen"
+  ],
+  "APP_SCREENSHOT": [
+    "a screenshot of a phone app",
+    "a screenshot of a chat conversation",
+    "a screenshot of a web page",
+    "a screenshot of a settings screen"
+  ],
+  "ILLUSTRATION": [
+    "an anime illustration",
+    "a digital drawing of a character",
+    "a manga or webtoon panel",
+    "a cartoon drawing",
+    "an internet meme"
+  ],
+  "AI_GENERATED": [
+    "an AI generated image",
+    "a 3D rendered cartoon character",
+    "a sticker of a cute character"
+  ]
+}

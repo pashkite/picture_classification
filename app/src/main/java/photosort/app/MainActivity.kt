@@ -33,6 +33,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import photosort.core.Basis
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import android.widget.Toast
@@ -128,6 +133,14 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
     val selected = selectedName?.let(Category::valueOf)
     val shown = if (selected == null) state.items else state.items.filter { it.classification.category == selected }
     val byMonth = shown.groupBy { it.month }
+    var editing by remember { mutableStateOf<GalleryItem?>(null) }
+    editing?.let { item ->
+        CategoryDialog(
+            item = item,
+            onPick = { viewModel.setLabel(item, it); editing = null },
+            onDismiss = { editing = null },
+        )
+    }
 
     val context = LocalContext.current
     val saveLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -147,6 +160,7 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
             Text("사진 ${state.items.size}개", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { saveLog.launch("log.txt") }) { Text("log.txt 저장") }
         }
+        StatusLines(state)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -175,14 +189,75 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
-                items(items, key = { it.info.id }) { item -> Thumbnail(item) }
+                items(items, key = { it.info.id }) { item -> Thumbnail(item, onClick = { editing = item }) }
             }
         }
     }
 }
 
 @Composable
-private fun Thumbnail(item: GalleryItem) {
+private fun StatusLines(state: GalleryState.Ready) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        state.modelError?.let { Text(it, color = Color(0xFFB00020), style = MaterialTheme.typography.bodySmall) }
+        val p = state.progress
+        if (p != null && p.done < p.total) {
+            Text(
+                "AI 분석 중 ${p.done}/${p.total}" + (p.msPerImage?.let { " · 장당 ${it}ms" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            LinearProgressIndicator(progress = { p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+        }
+        val e = state.evaluation
+        if (e != null && e.labeled > 0) {
+            Text(
+                "직접 지정 ${e.labeled}장 · AI 일치 ${e.combinedCorrect}장 (${e.combinedCorrect * 100 / e.labeled}%)" +
+                    " · 미분류 ${e.combinedUnsorted}장 · 문장만 ${e.promptCorrect * 100 / e.labeled}%",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Text("사진을 눌러 분류를 직접 지정하면, 그 사진이 AI의 예시가 됩니다.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CategoryDialog(item: GalleryItem, onPick: (Category?) -> Unit, onDismiss: () -> Unit) {
+    val p = item.prediction
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("분류 지정") },
+        text = {
+            Column {
+                Text(
+                    "현재: ${item.classification.category.label} (${item.classification.basis.label()})" +
+                        (p?.let { "\nAI 추측: ${it.guess.label} ${(it.confidence * 100).toInt()}%" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                LazyColumn {
+                    items(Category.entries.filter { it != Category.UNSORTED }) { c ->
+                        TextButton(onClick = { onPick(c) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (c == item.label) "✓ ${c.label}" else c.label)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (item.label != null) TextButton(onClick = { onPick(null) }) { Text("지정 해제") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
+    )
+}
+
+private fun Basis.label() = when (this) {
+    Basis.METADATA -> "파일 정보"
+    Basis.MODEL -> "AI"
+    Basis.USER -> "직접 지정"
+    Basis.NONE -> "판단 못 함"
+}
+
+@Composable
+private fun Thumbnail(item: GalleryItem, onClick: () -> Unit) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, item.info.id) {
         value = withContext(Dispatchers.IO) {
@@ -191,7 +266,7 @@ private fun Thumbnail(item: GalleryItem) {
             }.getOrNull()
         }
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(1.dp).background(Color.LightGray)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(1.dp).background(Color.LightGray).clickable(onClick = onClick)) {
         bitmap?.let {
             Image(it.asImageBitmap(), contentDescription = item.info.displayName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
@@ -203,6 +278,19 @@ private fun Thumbnail(item: GalleryItem) {
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 modifier = Modifier.align(Alignment.BottomStart).background(Color(0x99000000)).padding(horizontal = 3.dp),
+            )
+        }
+        val badge = when (item.classification.basis) {
+            Basis.USER -> "✓"
+            Basis.MODEL -> "AI"
+            else -> null
+        }?.let { if (item.copies > 1) "$it ×${item.copies}" else it } ?: if (item.copies > 1) "×${item.copies}" else null
+        if (badge != null) {
+            Text(
+                text = badge,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.TopStart).background(Color(0x99005A9C)).padding(horizontal = 3.dp),
             )
         }
         if (!item.date.source.reliable) {
