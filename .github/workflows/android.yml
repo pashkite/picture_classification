@@ -1,0 +1,43 @@
+name: Android
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: models-${{ hashFiles('scripts/fetch_models.sh') }}
+      - name: Fetch model
+        run: ./scripts/fetch_models.sh
+      - name: Unit tests
+        run: ./gradlew :core:test
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photosort-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+      - name: Publish APK to the "dev" release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk photosort.apk
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --title "개발 빌드" --notes "브랜치에 푸시할 때마다 자동으로 갱신되는 최신 APK"
+          gh release upload dev photosort.apk --clobber
+          gh release edit dev --notes "최신 APK: ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}"

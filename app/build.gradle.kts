@@ -1,31 +1,42 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
-    namespace = "com.codex.ppa"
+    namespace = "photosort.app"
     compileSdk = 36
-    buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.codex.ppa"
+        applicationId = "photosort.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.4.0"
+        // onnxruntime ships native code; modern phones only need arm64.
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // models/assets is filled by scripts/fetch_models.sh (not committed).
+    sourceSets["main"].assets.srcDir(rootProject.file("models/assets"))
+    androidResources { noCompress += "onnx" }
+
+    // A fixed debug key: CI runners otherwise make a new one per build, and an APK
+    // signed with a different key cannot update the installed app (data is lost
+    // on reinstall). Debug-only, for this personal sideloaded app.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("signing/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
         }
     }
 
@@ -33,60 +44,30 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
-    }
-
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-
-    androidResources {
-        noCompress += "tflite"
-        noCompress += "onnx"
-    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
 }
 
+val checkModel by tasks.registering {
+    doLast {
+        check(rootProject.file("models/assets/mobileclip_s0_vision.onnx").isFile) {
+            "Model missing: run scripts/fetch_models.sh"
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkModel) }
+
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
+    implementation(project(":core"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
-    androidTestImplementation(composeBom)
-
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.0")
-    implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("com.google.mediapipe:tasks-vision:0.10.29")
-    implementation("com.google.mlkit:image-labeling:17.0.9")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:face-detection:16.1.7")
-    implementation("org.tensorflow:tensorflow-lite:2.14.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
-
-    testImplementation("junit:junit:4.13.2")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.3")
 }
