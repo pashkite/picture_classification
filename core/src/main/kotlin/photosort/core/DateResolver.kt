@@ -8,6 +8,8 @@ import java.time.format.DateTimeFormatter
 enum class DateSource(val label: String, val reliable: Boolean) {
     FILE_NAME("파일 이름", true),
     EXIF("촬영 정보(EXIF)", true),
+    /** Only the day is known, from a name like `위치 없음-2026-08-15 (3).jpg`; the time is set to noon. */
+    FILE_NAME_DAY("파일 이름(날짜만)", true),
     ADDED("기기에 추가된 시각", false),
     MODIFIED("파일 수정 시각", false),
     UNKNOWN("알 수 없음", false),
@@ -18,8 +20,8 @@ data class ResolvedDate(val instant: Instant?, val source: DateSource)
 /**
  * Picks the best date for a file.
  *
- * Order: a date written in the file name, then EXIF (MediaStore DATE_TAKEN),
- * then when the file was added, then when it was modified. The last two
+ * Order: a date and time written in the file name, then EXIF (MediaStore
+ * DATE_TAKEN), then a date without a time in the file name, then when the file was added, then when it was modified. The last two
  * change when a file is copied, synced or re-downloaded, so they are marked
  * unreliable.
  */
@@ -30,6 +32,7 @@ class DateResolver(
     fun resolve(info: MediaInfo): ResolvedDate {
         fromFileName(info.displayName)?.let { return ResolvedDate(it, DateSource.FILE_NAME) }
         info.dateTakenMs?.let(::plausible)?.let { return ResolvedDate(it, DateSource.EXIF) }
+        dayFromFileName(info.displayName)?.let { return ResolvedDate(it, DateSource.FILE_NAME_DAY) }
         info.dateAddedMs?.let(::plausible)?.let { return ResolvedDate(it, DateSource.ADDED) }
         info.dateModifiedMs?.let(::plausible)?.let { return ResolvedDate(it, DateSource.MODIFIED) }
         return ResolvedDate(null, DateSource.UNKNOWN)
@@ -49,6 +52,14 @@ class DateResolver(
         return null
     }
 
+    /** Reads a day from names like `Hwawon-2026-08-15 (1).jpg` or `2026_08_15_...`, at local noon. */
+    fun dayFromFileName(name: String): Instant? {
+        val m = DATE_ONLY.find(name.substringBeforeLast('.')) ?: return null
+        val (y, mo, d) = m.destructured
+        val date = runCatching { java.time.LocalDate.of(y.toInt(), mo.toInt(), d.toInt()) }.getOrNull() ?: return null
+        return plausible(date.atTime(12, 0).atZone(zone).toInstant())
+    }
+
     private fun plausible(ms: Long): Instant? = plausible(Instant.ofEpochMilli(ms))
 
     private fun plausible(instant: Instant): Instant? {
@@ -62,6 +73,8 @@ class DateResolver(
         val DATE_TIME = Regex("""(?<!\d)((?:19|20)\d{6})[_-](\d{6})(?!\d)""")
         // 13-digit epoch milliseconds, standing alone or after an underscore.
         val EPOCH_MS = Regex("""(?:^|_)(1\d{12})(?!\d)""")
+        // yyyy-MM-dd, yyyy_MM_dd or yyyy.MM.dd
+        val DATE_ONLY = Regex("""(?<!\d)((?:19|20)\d{2})[-_.](\d{2})[-_.](\d{2})(?!\d)""")
         val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
     }
 }

@@ -56,6 +56,16 @@ class MetadataClassifier(
             "Trickcal Revive",
             "LimbusCompany",
             "Riichi City",
+            "Endfield",
+            "HonkaiStarRail",
+            "Master Duel",
+            // Samsung drops the é from screenshot names.
+            "Pokmon GO",
+            "Pokémon GO",
+            "Pokmon Champions",
+            "Pokémon Champions",
+            "Chaos Zero Nightmare",
+            "TFT",
         )
         private val SCREEN_RECORDING = Regex("""^Screen[_ ]?Recording""", RegexOption.IGNORE_CASE)
         private val SCAN = Regex("""^Scan_\d{8}""", RegexOption.IGNORE_CASE)

@@ -12,6 +12,7 @@ data class MediaInfo(
     val dateTakenMs: Long?,
     val dateAddedMs: Long?,
     val dateModifiedMs: Long?,
+    val sizeBytes: Long? = null,
 )
 
 /** Top-level categories. Order here is display order. */

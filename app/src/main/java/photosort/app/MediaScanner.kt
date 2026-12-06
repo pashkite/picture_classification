@@ -19,6 +19,7 @@ class MediaScanner(private val resolver: ContentResolver) {
             MediaStore.MediaColumns.DATE_TAKEN,
             MediaStore.Files.FileColumns.DATE_ADDED,
             MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.SIZE,
         )
         val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)"
         val args = arrayOf(
@@ -34,6 +35,7 @@ class MediaScanner(private val resolver: ContentResolver) {
             val taken = c.getColumnIndexOrThrow(projection[4])
             val added = c.getColumnIndexOrThrow(projection[5])
             val modified = c.getColumnIndexOrThrow(projection[6])
+            val size = c.getColumnIndexOrThrow(projection[7])
             while (c.moveToNext()) {
                 items += MediaInfo(
                     id = c.getLong(id),
@@ -44,6 +46,7 @@ class MediaScanner(private val resolver: ContentResolver) {
                     dateTakenMs = c.longOrNull(taken)?.takeIf { it > 0 },
                     dateAddedMs = c.longOrNull(added)?.takeIf { it > 0 }?.times(1000),
                     dateModifiedMs = c.longOrNull(modified)?.takeIf { it > 0 }?.times(1000),
+                    sizeBytes = c.longOrNull(size)?.takeIf { it > 0 },
                 )
             }
         }

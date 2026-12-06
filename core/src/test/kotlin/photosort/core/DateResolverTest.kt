@@ -68,3 +68,16 @@ class DateResolverTest {
         assertEquals(DateSource.ADDED, resolver.resolve(info("a.jpg", taken = 0, added = 1_790_000_000_000)).source)
     }
 }
+
+class DateResolverDayTest {
+    private val resolver = DateResolver(ZoneId.of("Asia/Seoul")) { Instant.parse("2026-12-06T00:00:00Z") }
+
+    @Test
+    fun dayOnlyNamesComeAfterExif() {
+        val noExif = MediaInfo(1, "위치 없음-2026-08-15 (3).png", "", "image/png", null, 1_790_000_000_000, null)
+        assertEquals(ResolvedDate(Instant.parse("2026-08-15T03:00:00Z"), DateSource.FILE_NAME_DAY), resolver.resolve(noExif))
+        val withExif = noExif.copy(dateTakenMs = 1_780_000_000_000)
+        assertEquals(DateSource.EXIF, resolver.resolve(withExif).source)
+        assertNull(resolver.dayFromFileName("2026-13-45.jpg"))
+    }
+}

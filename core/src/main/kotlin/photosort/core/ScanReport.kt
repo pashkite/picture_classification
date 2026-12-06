@@ -40,8 +40,14 @@ object ScanReport {
             entries.groupingBy { "${it.classification.category.name} / ${if (it.info.dateTakenMs != null) "yes" else "no"}" }.eachCount(),
         )
 
+        duplicateSection(entries)
+
         val unsorted = entries.filter { it.classification.category == Category.UNSORTED }
         patternSection("UNSORTED name patterns", unsorted.map { maskName(it.info.displayName) })
+        patternSection(
+            "UNSORTED folder | name pattern",
+            unsorted.map { "${maskFolder(it.info.relativePath, depth = 2)} | ${maskName(it.info.displayName)}" },
+        )
         patternSection("all name patterns", entries.map { maskName(it.info.displayName) })
     }
 
@@ -51,12 +57,37 @@ object ScanReport {
             .replace(UUID, "<uuid>")
             .replace(DIGIT, "#")
 
-    /** Folder paths can hold personal names below the top two levels, so only those are kept. */
-    fun maskFolder(path: String): String {
+    /**
+     * Folder paths can hold personal names below the top two levels, so only
+     * those are kept. The previous app's folders are kept one level deeper
+     * because that level is its category name.
+     */
+    fun maskFolder(path: String, depth: Int = 2): String {
         val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return "(none)"
-        val kept = parts.take(2).joinToString("/")
-        return if (parts.size > 2) "$kept/…" else kept
+        val keep = if (parts.getOrNull(1) == OLD_APP_FOLDER) maxOf(depth, 3) else depth
+        val kept = parts.take(keep).joinToString("/")
+        return if (parts.size > keep) "$kept/…" else kept
+    }
+
+    /**
+     * Files with the same size and EXIF time are counted as copies of one
+     * photo. Reports how many there are and which folders the copies sit in.
+     */
+    private fun StringBuilder.duplicateSection(entries: List<Entry>) {
+        val groups = entries
+            .filter { it.info.sizeBytes != null && it.info.dateTakenMs != null }
+            .groupBy { it.info.sizeBytes to it.info.dateTakenMs }
+            .values.filter { it.size > 1 }
+        appendLine("## duplicates (same size + EXIF time)")
+        appendLine("files with size+EXIF: ${entries.count { it.info.sizeBytes != null && it.info.dateTakenMs != null }}")
+        appendLine("duplicate groups: ${groups.size}")
+        appendLine("extra copies: ${groups.sumOf { it.size - 1 }}")
+        appendLine()
+        section(
+            "duplicate group folders",
+            groups.groupingBy { g -> g.map { maskFolder(it.info.relativePath, depth = 2) }.sorted().joinToString(" + ") }.eachCount(),
+        )
     }
 
     private fun StringBuilder.section(title: String, counts: Map<String, Int>) {
@@ -76,6 +107,7 @@ object ScanReport {
         appendLine()
     }
 
+    private const val OLD_APP_FOLDER = "PersonalMediaSorter"
     private val HEX_RUN = Regex("""(?i)(?<![0-9a-z])[0-9a-f]{16,}(?![0-9a-z])""")
     private val UUID = Regex("""(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}""")
     private val DIGIT = Regex("""\d""")

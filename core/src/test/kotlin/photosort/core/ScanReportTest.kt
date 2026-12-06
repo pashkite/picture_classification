@@ -44,3 +44,32 @@ class ScanReportTest {
         assertFalse("재직증명서" in text)
     }
 }
+
+class ScanReportV2Test {
+    private val classifier = MetadataClassifier()
+
+    private fun entry(id: Long, name: String, path: String, size: Long?, taken: Long?): ScanReport.Entry {
+        val info = MediaInfo(id, name, path, "image/jpeg", taken, null, null, size)
+        return ScanReport.Entry(info, classifier.classify(info), ResolvedDate(null, DateSource.UNKNOWN))
+    }
+
+    @Test
+    fun keepsOldAppCategoryLevel() {
+        assertEquals("Pictures/PersonalMediaSorter/사람/…", ScanReport.maskFolder("Pictures/PersonalMediaSorter/사람/셀카/"))
+        assertEquals("Pictures/PersonalMediaSorter/사람", ScanReport.maskFolder("Pictures/PersonalMediaSorter/사람/"))
+    }
+
+    @Test
+    fun countsDuplicates() {
+        val text = ScanReport.build(
+            listOf(
+                entry(1, "20260905_154143.jpg", "DCIM/Camera/", 100, 5),
+                entry(2, "Hwawon-2026-09-05 (1).jpg", "Pictures/PersonalMediaSorter/사람/", 100, 5),
+                entry(3, "20260905_154144.jpg", "DCIM/Camera/", 200, 6),
+            ),
+        )
+        assertTrue("duplicate groups: 1" in text)
+        assertTrue("extra copies: 1" in text)
+        assertTrue("1\tDCIM/Camera + Pictures/PersonalMediaSorter/사람" in text)
+    }
+}

@@ -66,3 +66,14 @@ class MetadataClassifierTest {
         }
     }
 }
+
+class GameListTest {
+    @Test
+    fun gamesFromPhoneLog() {
+        val c = MetadataClassifier()
+        for (app in listOf("Endfield", "HonkaiStarRail", "Master Duel", "Pokmon GO", "Pokmon Champions", "Chaos Zero Nightmare", "TFT")) {
+            val info = MediaInfo(1, "Screenshot_20260820_223726_$app.jpg", "DCIM/Screenshots/", "image/jpeg", null, null, null)
+            assertEquals(Category.GAME_SCREENSHOT, c.classify(info).category, app)
+        }
+    }
+}
