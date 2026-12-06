@@ -49,10 +49,15 @@
 - 모델: `Xenova/mobileclip_s0` 비전 인코더 ONNX (45MB, APK에 포함). `scripts/fetch_models.sh`가 받는다.
 - 분류 문장: `scripts/prompts.json` → `scripts/build_prompt_embeddings.py`가 텍스트 인코더로 `core/.../prompt_embeddings.tsv`를 만든다 (폰에는 텍스트 모델 없음).
 - 전처리: 짧은 변 256 (bilinear, Pillow 방식) → 가운데 256×256 → /255. `scripts/clip_ref.py`가 기준이고, `ClipParityTest`가 Kotlin 결과를 비교한다 (코사인 0.99999).
-- 분류: 가까운 직접 지정 예시(코사인 ≥ 0.80)가 있으면 그 투표, 없으면 문장과 비교한 softmax ≥ 0.60일 때만 배정, 아니면 미분류.
+- 분류 (v0.3, Tip-Adapter 방식): logit = 100·cos(사진, 문장) + α·Σ exp(−β·(1−cos(사진, 예시))). softmax ≥ 0.5일 때만 배정, 아니면 미분류.
+  - α, β는 직접 지정한 사진으로 leave-one-out 정확도가 가장 높은 값을 앱이 고른다.
+  - v0.2 첫 실기기 로그: 고정 기준(예시 코사인 ≥ 0.80)은 실제 유사도(대부분 0.4~0.7)보다 높아 지정 31장 중 30장이 미분류로 남았다.
+  - AI 생성은 문장에서 뺐다 (모델이 AI 그림과 다른 그림을 구분 못 해 578장이 몰렸음). 예시로만 배운다.
+- 백그라운드: WorkManager + 포그라운드 서비스(dataSync). Android 16+에서는 ProgressStyle 진행 알림을 Live Update(Now Bar)로 요청한다.
+- 속도: v0.2에서 장당 220ms (3397장 약 12분). v0.3은 ONNX XNNPACK을 켜고 사진 읽기/모델 시간을 나눠 기록한다.
 - 중복(크기+EXIF 시각 같음)은 하나로 묶어 보여준다. 파일은 건드리지 않는다.
 - 사진을 눌러 분류를 지정 → 예시가 되고, 지정한 사진들로 leave-one-out 정확도를 화면과 log.txt에 보여준다.
-- 기준값(0.80, 0.60)은 시작값이다. log.txt의 분포를 보고 조정한다.
+- 다음 후보: 여러 장을 한 번에 골라 분류 지정 (한 장씩 지정은 번거롭다는 피드백)
 
 ### 2단계 — 최소 기능 앱
 - MediaStore 스캔 → WorkManager로 임베딩 계산 → Room 저장

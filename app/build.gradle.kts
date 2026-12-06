@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "photosort.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "photosort.app"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "0.3.0"
         // onnxruntime ships native code; modern phones only need arm64.
         ndk { abiFilters += listOf("arm64-v8a") }
     }
@@ -57,4 +57,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.3")
 }

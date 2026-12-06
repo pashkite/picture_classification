@@ -85,8 +85,10 @@ object ScanReport {
         if (evaluation != null) {
             appendLine("## evaluation (leave-one-out on user labels)")
             appendLine("labeled: ${evaluation.labeled}")
-            appendLine("prompts only correct: ${evaluation.promptCorrect}")
-            appendLine("full classifier correct: ${evaluation.combinedCorrect}, unsorted: ${evaluation.combinedUnsorted}")
+            appendLine("example weights: alpha=${evaluation.weights.alpha}, beta=${evaluation.weights.beta}")
+            appendLine("prompts only, best guess correct: ${evaluation.promptCorrect}")
+            appendLine("with examples, best guess correct: ${evaluation.combinedCorrect}")
+            appendLine("with examples, sorted (confident): ${evaluation.combinedSorted}")
             evaluation.confusion.forEach { (label, row) ->
                 appendLine("${label.name} -> " + row.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key.name} ${it.value}" })
             }

@@ -10,15 +10,15 @@ class ImageClassifierTest {
 
     private val bank = PromptBank(
         mapOf(
-            Category.PEOPLE to unit(1f, 0f, 0f),
-            Category.FOOD to unit(0f, 1f, 0f),
-            Category.PLACE to unit(0f, 0f, 1f),
+            Category.PEOPLE to unit(1f, 0f, 0f, 0f),
+            Category.FOOD to unit(0f, 1f, 0f, 0f),
+            Category.PLACE to unit(0f, 0f, 1f, 0f),
         ),
     )
 
     @Test
     fun confidentPromptMatch() {
-        val p = ImageClassifier(bank).classify(unit(0.3f, 0.05f, 0.05f))
+        val p = ImageClassifier(bank).classify(unit(0.3f, 0.05f, 0.05f, 0f))
         assertEquals(Category.PEOPLE, p.category)
         assertEquals(Prediction.Source.PROMPTS, p.source)
         assertNull(p.nearestExample)
@@ -26,51 +26,56 @@ class ImageClassifierTest {
 
     @Test
     fun ambiguousStaysUnsorted() {
-        val p = ImageClassifier(bank).classify(unit(1f, 1f, 0.99f))
+        val p = ImageClassifier(bank).classify(unit(1f, 1f, 0.99f, 0f))
         assertEquals(Category.UNSORTED, p.category)
         assertEquals(Category.PEOPLE, p.guess)
     }
 
     @Test
-    fun closeExamplesWin() {
+    fun examplesOutweighPromptsWhenWeighted() {
+        // Looks a bit like PEOPLE by prompt, but sits right next to two FOOD examples.
         val examples = listOf(
-            LabeledExample(1, Category.FOOD, unit(1f, 0.05f, 0f)),
-            LabeledExample(2, Category.FOOD, unit(1f, 0.08f, 0f)),
-            LabeledExample(3, Category.PLACE, unit(0f, 0f, 1f)),
+            LabeledExample(1, Category.FOOD, unit(1f, 0.02f, 0f, 1f)),
+            LabeledExample(2, Category.FOOD, unit(1f, 0.03f, 0f, 1f)),
         )
-        val p = ImageClassifier(bank, examples).classify(unit(1f, 0.06f, 0f))
+        val x = unit(1f, 0.025f, 0f, 1f)
+        assertEquals(Category.PEOPLE, ImageClassifier(bank, examples).classify(x).guess)
+        val p = ImageClassifier(bank, examples, ExampleWeights(40f, 5f)).classify(x)
         assertEquals(Category.FOOD, p.category)
         assertEquals(Prediction.Source.EXAMPLES, p.source)
         assertTrue(p.nearestExample!! > 0.99f)
     }
 
     @Test
-    fun farExamplesFallBackToPrompts() {
-        val examples = listOf(LabeledExample(1, Category.FOOD, unit(0f, 1f, 0f)))
-        val p = ImageClassifier(bank, examples).classify(unit(1f, 0f, 0f))
-        assertEquals(Prediction.Source.PROMPTS, p.source)
-        assertEquals(Category.PEOPLE, p.category)
+    fun categoryWithoutPromptOnlyThroughExamples() {
+        val x = unit(0f, 0f, 0.2f, 1f)
+        assertEquals(Category.PLACE, ImageClassifier(bank).classify(x).guess)
+        val examples = listOf(
+            LabeledExample(1, Category.AI_GENERATED, unit(0f, 0f, 0.2f, 1f)),
+            LabeledExample(2, Category.AI_GENERATED, unit(0f, 0f, 0.21f, 1f)),
+        )
+        assertEquals(Category.AI_GENERATED, ImageClassifier(bank, examples, ExampleWeights(40f, 5f)).classify(x).guess)
     }
 
     @Test
-    fun evaluationLeavesEachExampleOut() {
-        val examples = listOf(
-            LabeledExample(1, Category.FOOD, unit(1f, 0.05f, 0f)),
-            LabeledExample(2, Category.FOOD, unit(1f, 0.08f, 0f)),
-            LabeledExample(3, Category.PLACE, unit(0f, 0f, 1f)),
-        )
-        val e = Evaluation.run(bank, examples)
-        assertEquals(3, e.labeled)
-        // Prompts alone call the two food photos PEOPLE; the place one is right.
-        assertEquals(1, e.promptCorrect)
-        // With examples, each food photo finds the other one.
-        assertEquals(3, e.combinedCorrect)
+    fun tuningPicksWeightsThatFitTheLabels() {
+        // Two clusters whose labels disagree with the prompts.
+        val examples = (0 until 4).map { LabeledExample(it.toLong(), Category.FOOD, unit(1f, 0.01f * it, 0f, 1f)) } +
+            (4 until 8).map { LabeledExample(it.toLong(), Category.PLACE, unit(0.01f * it, 1f, 0f, -1f)) }
+        assertEquals(0, ExampleTuning.looCorrect(bank, examples, ExampleWeights.PROMPTS_ONLY))
+        val w = ExampleTuning.tune(bank, examples)
+        assertTrue(w.alpha > 0f)
+        val e = Evaluation.run(bank, examples, w)
+        assertEquals(8, e.labeled)
+        assertEquals(0, e.promptCorrect)
+        assertEquals(8, e.combinedCorrect)
     }
 
     @Test
     fun loadsBundledPrompts() {
         val bank = PromptBank.load()
-        assertEquals(8, bank.embeddings.size)
+        assertTrue(Category.AI_GENERATED !in bank.embeddings, "AI_GENERATED is examples-only")
+        assertEquals(7, bank.embeddings.size)
         bank.embeddings.values.forEach { assertEquals(ClipEmbedder.DIM, it.size) }
     }
 }

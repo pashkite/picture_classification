@@ -43,6 +43,9 @@ class EmbeddingStore(private val file: File) {
     }
 
     @Synchronized
+    fun clear() = entries.clear()
+
+    @Synchronized
     fun save() {
         val tmp = File(file.path + ".tmp")
         DataOutputStream(tmp.outputStream().buffered()).use { out ->

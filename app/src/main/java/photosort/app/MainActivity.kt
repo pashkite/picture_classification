@@ -95,7 +95,18 @@ private fun MediaPermissionGate(onGranted: () -> Unit, content: @Composable () -
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         hasPermission = granted()
     }
-    LaunchedEffect(hasPermission) { if (hasPermission) onGranted() }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            onGranted()
+            // Optional: the progress notification. Analysis runs without it.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     if (hasPermission) {
         content()
@@ -134,6 +145,16 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
     val shown = if (selected == null) state.items else state.items.filter { it.classification.category == selected }
     val byMonth = shown.groupBy { it.month }
     var editing by remember { mutableStateOf<GalleryItem?>(null) }
+    var confirmReanalyze by remember { mutableStateOf(false) }
+    if (confirmReanalyze) {
+        AlertDialog(
+            onDismissRequest = { confirmReanalyze = false },
+            title = { Text("AI 분석 다시 하기") },
+            text = { Text("저장된 AI 분석 결과를 지우고 모든 사진을 다시 분석합니다. 직접 지정한 분류는 그대로 남습니다. 몇 분 걸리며, 앱을 닫아도 계속됩니다.") },
+            confirmButton = { TextButton(onClick = { confirmReanalyze = false; viewModel.reanalyze() }) { Text("다시 분석") } },
+            dismissButton = { TextButton(onClick = { confirmReanalyze = false }) { Text("취소") } },
+        )
+    }
     editing?.let { item ->
         CategoryDialog(
             item = item,
@@ -158,9 +179,10 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("사진 ${state.items.size}개", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { confirmReanalyze = true }) { Text("다시 분석") }
             TextButton(onClick = { saveLog.launch("log.txt") }) { Text("log.txt 저장") }
         }
-        StatusLines(state)
+        StatusLines(state, viewModel)
         LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -196,22 +218,36 @@ private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, 
 }
 
 @Composable
-private fun StatusLines(state: GalleryState.Ready) {
+private fun StatusLines(state: GalleryState.Ready, viewModel: GalleryViewModel) {
+    val context = LocalContext.current
+    val p by viewModel.progress.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-        state.modelError?.let { Text(it, color = Color(0xFFB00020), style = MaterialTheme.typography.bodySmall) }
-        val p = state.progress
-        if (p != null && p.done < p.total) {
-            Text(
-                "AI 분석 중 ${p.done}/${p.total}" + (p.msPerImage?.let { " · 장당 ${it}ms" } ?: ""),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            LinearProgressIndicator(progress = { p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+        viewModel.modelError?.let { Text(it, color = Color(0xFFB00020), style = MaterialTheme.typography.bodySmall) }
+        p?.let { p ->
+            if (p.running) {
+                Text(
+                    "AI 분석 중 ${p.done}/${p.total}" + (p.msPerImage?.let { " · 장당 ${it}ms" } ?: "") +
+                        " · 앱을 닫아도 계속됩니다",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                LinearProgressIndicator(progress = { p.done.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 36 && Notifications.promotedAllowed(context) == "false") {
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+                    )
+                }
+            }) { Text("진행 상황을 Now Bar에 표시하려면 눌러서 허용") }
         }
         val e = state.evaluation
         if (e != null && e.labeled > 0) {
             Text(
-                "직접 지정 ${e.labeled}장 · AI 일치 ${e.combinedCorrect}장 (${e.combinedCorrect * 100 / e.labeled}%)" +
-                    " · 미분류 ${e.combinedUnsorted}장 · 문장만 ${e.promptCorrect * 100 / e.labeled}%",
+                "직접 지정 ${e.labeled}장 · AI가 맞힌 비율 ${e.combinedCorrect * 100 / e.labeled}%" +
+                    " (문장만 ${e.promptCorrect * 100 / e.labeled}%) · 확신해서 분류 ${e.combinedSorted}장",
                 style = MaterialTheme.typography.bodySmall,
             )
         } else {

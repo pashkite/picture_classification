@@ -1,5 +1,5 @@
 {
-  "_comment": "Prompts per category, in English (the model was trained on English). Each category's embedding is the normalized mean of its prompts. Edit and re-run scripts/build_prompt_embeddings.py.",
+  "_comment": "Prompts per category, in English (the model was trained on English). Each category's embedding is the normalized mean of its prompts. Edit and re-run scripts/build_prompt_embeddings.py. A category left out here (AI_GENERATED) is learned only from the user's examples: the model cannot tell AI images from other artwork.",
   "PEOPLE": [
     "a photo of people",
     "a photo of a person",
@@ -47,10 +47,5 @@
     "a manga or webtoon panel",
     "a cartoon drawing",
     "an internet meme"
-  ],
-  "AI_GENERATED": [
-    "an AI generated image",
-    "a 3D rendered cartoon character",
-    "a sticker of a cute character"
   ]
 }

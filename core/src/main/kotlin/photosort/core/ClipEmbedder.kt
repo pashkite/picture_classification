@@ -10,15 +10,28 @@ import kotlin.math.sqrt
  * Runs the MobileCLIP-S0 vision model. Works with both the desktop
  * `onnxruntime` and `onnxruntime-android` packages, which share this API.
  */
-class ClipEmbedder(modelBytes: ByteArray, threads: Int = 4) : AutoCloseable {
+class ClipEmbedder(modelBytes: ByteArray, threads: Int = 4, xnnpack: Boolean = false) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(
-        modelBytes,
-        OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(threads)
+
+    /** "xnnpack" or "cpu": which execution provider the session ended up with. */
+    val backend: String
+    private val session: OrtSession
+
+    init {
+        fun options(withXnnpack: Boolean) = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        },
-    )
+            if (withXnnpack) {
+                // XNNPACK runs its own thread pool; ORT's own pool then only gets in the way.
+                setIntraOpNumThreads(1)
+                addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+            } else {
+                setIntraOpNumThreads(threads)
+            }
+        }
+        val fast = if (xnnpack) runCatching { env.createSession(modelBytes, options(true)) }.getOrNull() else null
+        session = fast ?: env.createSession(modelBytes, options(false))
+        backend = if (fast != null) "xnnpack" else "cpu"
+    }
 
     /** Returns the L2-normalized 512-dim embedding of ARGB pixels. */
     fun embed(argb: IntArray, width: Int, height: Int): FloatArray =
