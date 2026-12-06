@@ -33,6 +33,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +66,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 MediaPermissionGate(onGranted = { if (state is GalleryState.NeedsPermission) viewModel.load() }) {
-                    GalleryScreen(state)
+                    GalleryScreen(state, viewModel)
                 }
             }
         }
@@ -106,7 +109,7 @@ private fun MediaPermissionGate(onGranted: () -> Unit, content: @Composable () -
 }
 
 @Composable
-private fun GalleryScreen(state: GalleryState) {
+private fun GalleryScreen(state: GalleryState, viewModel: GalleryViewModel) {
     Scaffold { padding ->
         when (state) {
             GalleryState.NeedsPermission, GalleryState.Loading -> Box(
@@ -114,19 +117,36 @@ private fun GalleryScreen(state: GalleryState) {
                 contentAlignment = Alignment.Center,
             ) { CircularProgressIndicator() }
 
-            is GalleryState.Ready -> ReadyScreen(state, Modifier.padding(padding))
+            is GalleryState.Ready -> ReadyScreen(state, viewModel, Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun ReadyScreen(state: GalleryState.Ready, modifier: Modifier) {
+private fun ReadyScreen(state: GalleryState.Ready, viewModel: GalleryViewModel, modifier: Modifier) {
     var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = selectedName?.let(Category::valueOf)
     val shown = if (selected == null) state.items else state.items.filter { it.classification.category == selected }
     val byMonth = shown.groupBy { it.month }
 
+    val context = LocalContext.current
+    val saveLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            viewModel.saveLog(uri) { result ->
+                val message = if (result.isSuccess) "log.txt를 저장했습니다" else "저장 실패: ${result.exceptionOrNull()?.message}"
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     Column(modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("사진 ${state.items.size}개", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { saveLog.launch("log.txt") }) { Text("log.txt 저장") }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
